@@ -1,5 +1,7 @@
 # AUTO-MAS Cordis Desktop
 
+<img src="desktop/app-icon.png" width="128" alt="AUTO-MASC" />
+
 AUTO-MASC 桌面宿主负责窗口、文件对话框、托盘、系统通知和登录启动。它随包提供锁定版本的 AUTO-MAS Runtime 和桌面插件，WebUI 与业务插件由 Runtime 加载。
 
 ## 启动与打包

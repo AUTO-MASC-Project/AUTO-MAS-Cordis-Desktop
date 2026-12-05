@@ -8,12 +8,18 @@ files:
   - package.json
   - LICENSE
 npmRebuild: false
+# The bundled WebUI is installed from a versioned npm archive.
+extraResources:
+  - from: build/masc-avatar.jpg
+    to: app/node_modules/@auto-mas/auto-mas-plugin-webui/dist/web/masc-avatar.jpg
 win:
-  icon: desktop/app-icon.png
+  icon: build/app-icon.ico
   target:
     - nsis
     - portable
 nsis:
+  installerIcon: build/app-icon.ico
+  uninstallerIcon: build/app-icon.ico
   include: build/installer.nsh
   artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
   oneClick: false
