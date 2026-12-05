@@ -24,6 +24,8 @@ Windows 安装向导可分别选择程序目录和数据目录。数据目录默
 
 显式设置 `MAS_DATA_DIR` 可覆盖安装器保存的位置。便携版默认使用当前用户的 `.cordis-mas`，也可通过该环境变量指定数据目录。附着到已有 WebUI 时，数据位置由该 WebUI 的后端决定。
 
+桌面宿主将 Electron 配置、Chromium 缓存和日志保存在所选数据目录的 `desktop-profile`。首次使用该目录时会复制旧 Electron 配置，原文件保留。附着模式仍使用本机选择的数据目录保存桌面缓存。
+
 GitHub Actions 的「桌面发行」使用同一份 npm 锁文件，在各平台的 runner 上构建下列产物。
 
 | 平台 | 架构 | 产物 |
