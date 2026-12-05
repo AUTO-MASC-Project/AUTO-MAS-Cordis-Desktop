@@ -5,7 +5,7 @@
   "description": "Desktop host for AUTO-MAS Cordis",
   "license": "AGPL-3.0-only",
   "author": "AUTO-MAS Project",
-  "repository": "github:AUTO-MAS-Project/AUTO-MAS-Cordis-Desktop",
+  "repository": "github:AUTO-MASC-Project/AUTO-MAS-Cordis-Desktop",
   "main": "desktop/main.cjs",
   "engines": {
     "node": ">=24"
