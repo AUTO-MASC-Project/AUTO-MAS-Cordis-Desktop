@@ -1,6 +1,6 @@
 {
   "name": "auto-mas-cordis-desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Desktop host for AUTO-MAS Cordis",
   "license": "AGPL-3.0-only",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@auto-mas/auto-mas-plugin-desktop": "0.2.3",
-    "@auto-mas/runtime": "0.11.0"
+    "@auto-mas/runtime": "0.11.1"
   },
   "devDependencies": {
     "electron": "45.6.1",
