@@ -9,6 +9,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, se
 const { createDesktopCapabilities } = require('./capabilities.cjs')
 const { installedDataDirectory } = require('./data-directory.cjs')
 const { configureDesktopProfile } = require('./profile.cjs')
+const { performTrayAction } = require('./tray-actions.cjs')
 
 const projectRoot = join(__dirname, '..')
 const iconPath = join(__dirname, 'app-icon.png')
@@ -30,6 +31,10 @@ const capabilities = createDesktopCapabilities({
   platform: process.platform, packaged: app.isPackaged,
   setTray,
   reveal: () => { if (window && !window.isDestroyed() && !window.isVisible()) showWindow() },
+  renderTrayActions,
+  sendTrayAction(owner, id) {
+    if (backend?.connected) backend.send({ type: 'mas-desktop-tray-action', owner, id }, () => {})
+  },
   closing: () => quitting,
   readLogin() {
     const settings = app.getLoginItemSettings(loginOptions)
@@ -56,6 +61,15 @@ function startBackend() {
     backend = child
     const timeout = setTimeout(() => reject(new Error('The web server took too long to start.')), 20000)
     child.on('message', message => {
+      if (message?.type === 'mas-desktop-request' && message.action === 'native' && Number.isSafeInteger(message.id)
+          && message.id > 0 && child === backend && child.connected && capabilities.acceptsOwner(message.owner)) {
+        const reply = { type: 'mas-desktop-response', id: message.id }
+        void performTrayAction(message.operation).then(
+          () => { if (child.connected) child.send({ ...reply, accepted: true }, () => {}) },
+          error => { if (child.connected) child.send({ ...reply, error: error.message }, () => {}) },
+        )
+        return
+      }
       if (message?.type === 'mas-desktop-request' && message.action === 'notify' && Number.isSafeInteger(message.id) && message.id > 0) {
         void notifyWindows(message.content).then(shown => {
           if (child.connected) child.send({ type: 'mas-desktop-response', id: message.id, shown }, () => {})
@@ -216,11 +230,17 @@ function installTray() {
   const image = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
   tray = new Tray(image)
   tray.setToolTip(appName)
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开 AUTO-MASC', click: showWindow },
-    { label: '退出', click: () => app.quit() },
-  ]))
   tray.on('double-click', showWindow)
+}
+
+function renderTrayActions(items) {
+  if (!tray || tray.isDestroyed()) return
+  const template = [
+    { label: '打开 AUTO-MASC', click: showWindow },
+  ]
+  if (items.length) template.push({ type: 'separator' }, ...items, { type: 'separator' })
+  template.push({ label: '退出', click: () => app.quit() })
+  tray.setContextMenu(Menu.buildFromTemplate(template))
 }
 
 function setTray(enabled) {
