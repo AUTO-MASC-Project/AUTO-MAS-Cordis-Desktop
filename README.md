@@ -4,6 +4,8 @@
 
 AUTO-MASC 桌面宿主负责窗口、文件对话框、托盘、系统通知和登录启动。它随包提供锁定版本的 AUTO-MAS Runtime 和桌面插件，WebUI 与业务插件由 Runtime 加载。
 
+每个 Desktop 发行版提供一份可复现的插件推荐快照。安装后可以在插件市场单独更新与当前 Runtime 兼容的插件。重启时 Runtime 会优先加载用户已选定的插件版本。需要新版 Runtime 接口或 Electron 原生能力的功能，还需升级提供该接口的 Runtime 或桌面宿主。
+
 启用「桌面强化」并由 Desktop 启动 Runtime 时，托盘可打开当前数据文件夹、在该目录打开随包 Node.js 终端，以及通过插件市场批量升级已安装的 npm 插件。
 
 ## 启动与打包
