@@ -44,7 +44,7 @@
     ${If} $0 == error
       Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 100% 25u "选择已有数据目录可继续使用其中的配置。改用其他目录时，原目录中的数据会保留。"
+    ${NSD_CreateLabel} 0 0 100% 25u "从 1.x 升级请先备份。新版会更新所选目录的数据，旧插件和配置可能需要重新设置。选择空目录可从头开始。"
     Pop $0
     ${NSD_CreateDirRequest} 0 32u 78% 14u "$masDataDirectory"
     Pop $masDataField

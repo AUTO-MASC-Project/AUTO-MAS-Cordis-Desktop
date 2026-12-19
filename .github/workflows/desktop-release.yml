@@ -197,6 +197,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.MAS_RELEASE_TAG }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: auto-masc-*
@@ -208,5 +212,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${MAS_RELEASE_TAG#v}"
+          notes=(--generate-notes)
+          if [[ -s "docs/releases/$version.md" ]]; then
+            notes=(--notes-file "docs/releases/$version.md")
+          fi
           gh release create "$MAS_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "AUTO-MASC Desktop $version" --generate-notes release/*
+            --title "AUTO-MASC Desktop $version" "${notes[@]}" release/*
