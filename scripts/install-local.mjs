@@ -20,7 +20,8 @@ async function installLocal() {
   const archives = new Set()
   for (const [location, pkg] of Object.entries(lock.packages)) {
     const name = /(?:^|\/)node_modules\/(@auto-mas\/[^/]+)$/u.exec(location)?.[1]
-    if (!name) continue
+    // Runtime 内置模块随外层归档一起校验，锁文件没有为它们记录独立摘要。
+    if (!name || pkg.inBundle) continue
     const key = `${name}@${pkg.version}`
     const release = releases.get(key)
     const filename = `${name.slice(1).replace('/', '-')}-${pkg.version}.tgz`

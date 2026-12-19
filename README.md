@@ -15,7 +15,7 @@ npm ci
 npm start
 ```
 
-也可使用发行页提供的 `runtime-npm-*.zip` 或 Runtime 项目构建出的本地 npm 归档。将归档及其 `index.json` 放在同一个目录，再执行以下命令。脚本按锁文件校验归档，并用同一份锁文件安装依赖。
+也可使用发行页提供的 `runtime-npm-*.zip` 或 Runtime 项目构建出的本地 npm 归档。将归档及其 `index.json` 放在同一个目录，再执行以下命令。脚本按锁文件校验 Runtime 和桌面插件归档，并用同一份锁文件安装依赖。Runtime 内置的插件和 SDK 随 Runtime 归档一起校验。
 
 ```sh
 npm run install:local -- "<npm 归档目录>"
