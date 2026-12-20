@@ -1,14 +1,13 @@
 'use strict'
 
-const { createRequire } = require('node:module')
-const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { resolveRuntime } = require('./environment.cjs')
 
 // Keep the downloaded module and all npm activity outside the Electron main process.
 process.once('message', async request => {
   try {
     const root = process.cwd()
-    const source = createRequire(join(root, 'package.json')).resolve('@auto-mas/runtime/environment')
+    const source = await resolveRuntime(root, 'environment')
     const runtime = await import(pathToFileURL(source).href)
     if (request.action === 'options') {
       const value = await runtime.installationOptions(root, { registry: request.registry, dataDir: request.dataDir })

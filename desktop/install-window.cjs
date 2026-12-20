@@ -54,7 +54,7 @@ function openInstaller({ dataDir, cli, error, previous, registry = defaultRegist
   handle('install', installer.install)
   handle('restore', async () => {
     await installer.discard()
-    return restore(dataDir)
+    return restore(dataDir, controller.signal)
   })
 
   let resolveResult

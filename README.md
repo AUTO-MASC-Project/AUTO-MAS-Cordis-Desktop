@@ -14,7 +14,7 @@ Desktop 提供 Electron、Node.js 与固定版本的 npm CLI，负责首次安�
 
 从旧版迁移前，请退出程序并备份数据目录及外部数据库。首次引导会建议重新安装识别到的旧插件。外部数据库只能自动识别驱动，请手动核对其他插件。没有兼容版本的选装插件会保留原配置，稍后可以从市场安装。
 
-在桌面端退出后，使用 `--repair-environment` 启动可重新安装，存在上一版本时也能切换到该版本。恢复只切换程序，数据库和配置不会回滚。如新版本已经迁移数据，先确认兼容性或恢复备份。
+在桌面端退出后，使用 `--repair-environment` 启动可重新安装，存在上一版本时也能切换到该版本。当前环境可用时，Runtime 会在新环境启动成功后再切换程序和软件源。当前入口已损坏时直接使用修复后的版本。恢复只切换程序，数据库和配置不会回滚。如新版本已经迁移数据，先确认兼容性或恢复备份。
 
 安装状态保存在数据目录中的 `environment/state.json`。每次安装使用独立的 `environment/releases/<id>` 目录，包含 `package.json`、`package-lock.json` 和 `node_modules`。程序通过 `MAS_ENVIRONMENT_ROOT` 和 `MAS_NPM_CLI` 告知 Runtime 当前目录和 npm 入口。
 

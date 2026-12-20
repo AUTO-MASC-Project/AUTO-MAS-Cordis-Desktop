@@ -2,9 +2,9 @@
 
 const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
-const { readFile, rename, writeFile, mkdir, rm, lstat } = require('node:fs/promises')
+const { readFile, realpath, rename, writeFile, mkdir, rm, lstat } = require('node:fs/promises')
 const { createRequire } = require('node:module')
-const { join } = require('node:path')
+const { isAbsolute, join, relative, sep } = require('node:path')
 const semver = require('semver')
 
 const runtime = '@auto-mas/runtime'
@@ -20,17 +20,37 @@ async function readState(dataDir) {
   try { state = await json(stateFile(dataDir)) }
   catch (error) { if (error.code === 'ENOENT') return; throw error }
   if (state?.format !== 1 || !validId(state.current) || ['previous', 'pending'].some(key =>
-    state[key] !== undefined && !validId(state[key]))) throw new Error('运行环境记录无效，请检查 environment/state.json。')
+    state[key] !== undefined && !validId(state[key])) || state.pinned !== undefined &&
+    (!Array.isArray(state.pinned) || state.pinned.some(name => typeof name !== 'string'))) {
+    throw new Error('运行环境记录无效，请检查 environment/state.json。')
+  }
   return state
 }
 
-async function select(dataDir, state, current, registry) {
+async function select(dataDir, state, id, registry, signal) {
+  const target = await describe(releaseRoot(dataDir, id))
+  const current = state && await describe(releaseRoot(dataDir, state.current)).catch(() => undefined)
+  // Never replace an intact previous release with a missing current release.
+  const next = current
+    ? { ...state, pending: id, pendingRegistry: registry }
+    : { ...state, format: 1, current: id, registry, pending: undefined, pendingRegistry: undefined, failed: undefined }
+  if (next.current === next.previous) {
+    delete next.previous
+    delete next.previousRegistry
+  }
   const path = stateFile(dataDir)
   const temp = path + '.' + randomUUID()
-  const next = { ...state, format: 1, current, previous: state?.current, pending: undefined, registry }
-  if (next.failed === current) delete next.failed
   await writeFile(temp, JSON.stringify(next) + '\n', { flag: 'wx', mode: 0o600 })
-  await rename(temp, path)
+  try {
+    if (JSON.stringify(await readState(dataDir)) !== JSON.stringify(state)) throw new Error('运行环境已经变更，请重启桌面端。')
+    signal?.throwIfAborted()
+    await rename(temp, path)
+  } catch (error) {
+    await rm(temp, { force: true })
+    throw error
+  }
+  // The old launch script may itself be the reason the user requested repair.
+  return target
 }
 
 function compatible(pkg) {
@@ -38,21 +58,31 @@ function compatible(pkg) {
     (!pkg.engines?.node || semver.satisfies(process.versions.node, pkg.engines.node))
 }
 
+async function resolveRuntime(root, subpath) {
+  const dir = await realpath(join(root, 'node_modules', runtime))
+  const entry = createRequire(join(root, 'package.json')).resolve(runtime + '/' + subpath)
+  const path = relative(dir, entry)
+  if (isAbsolute(path) || path.startsWith('..' + sep)) throw new Error('Runtime 启动入口位于安装目录之外。')
+  return entry
+}
+
 async function describe(root) {
   const dir = join(root, 'node_modules', runtime)
   if (!(await lstat(dir)).isDirectory()) throw new Error('缺少 Runtime 安装目录。')
   const pkg = await json(join(dir, 'package.json'))
   if (!compatible(pkg)) throw new Error('此版本的 Runtime 与桌面启动器或 Node.js 不兼容。')
-  const entry = createRequire(join(root, 'package.json')).resolve(runtime + '/desktop')
+  const project = await json(join(root, 'package.json'))
+  if (!project.private || !semver.valid(pkg.version) || project.dependencies?.[runtime] !== pkg.version) {
+    throw new Error('运行环境的 npm 项目与已安装的 Runtime 版本不一致。')
+  }
+  const entry = await resolveRuntime(root, 'desktop')
   return { root, entry, version: pkg.version }
 }
 
-async function restore(dataDir) {
+async function restore(dataDir, signal) {
   const state = await readState(dataDir)
   if (!state?.previous) throw new Error('未找到上次运行的环境。')
-  const prior = await describe(releaseRoot(dataDir, state.previous))
-  await select(dataDir, state, state.previous, state.registry)
-  return prior
+  return select(dataDir, state, state.previous, state.previousRegistry ?? state.registry, signal)
 }
 
 function registryUrl(value) {
@@ -166,10 +196,7 @@ function createInstaller(dataDir, cli, signal, progress) {
     }
     progress('正在安装并校验所选插件')
     await runNode(root, cli, [worker], { signal, progress, request: { action: 'install', registry, packages, dataDir } })
-    const result = await describe(root)
-    signal.throwIfAborted()
-    if (JSON.stringify(await readState(dataDir)) !== JSON.stringify(staged.state)) throw new Error('运行环境已经变更，请重启桌面端。')
-    await select(dataDir, staged.state, id, registry)
+    const result = await select(dataDir, staged.state, id, registry, signal)
     staged = undefined
     return result
   }
@@ -184,4 +211,4 @@ function createInstaller(dataDir, cli, signal, progress) {
   return { list, prepare, install, discard }
 }
 
-module.exports = { readState, releaseRoot, describe, restore, defaultRegistry, createInstaller }
+module.exports = { readState, releaseRoot, resolveRuntime, describe, restore, defaultRegistry, createInstaller }
