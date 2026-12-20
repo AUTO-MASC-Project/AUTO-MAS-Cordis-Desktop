@@ -8,14 +8,7 @@ files:
   - package.json
   - LICENSE
 npmRebuild: false
-extraResources:
-  - from: build/masc-avatar.jpg
-    to: app/node_modules/@auto-mas/auto-mas-plugin-webui/dist/web/masc-avatar.jpg
-  # electron-builder omits the private node_modules trees used by the database drivers.
-  - from: node_modules/@auto-mas/runtime/dist/packages
-    to: app/node_modules/@auto-mas/runtime/dist/packages
-    filter:
-      - "storage-*/dist/shared/vendor/**/*"
+afterPack: scripts/copy-npm.cjs
 win:
   icon: build/app-icon.ico
   target:

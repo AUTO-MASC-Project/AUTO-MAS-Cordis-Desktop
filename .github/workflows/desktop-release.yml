@@ -14,13 +14,6 @@ on:
         description: 检出并打包已有发行标签，留空时使用触发工作流的引用
         required: false
         type: string
-      runtime_bundle_release:
-        description: 提供配套 Runtime 归档的公开 Release 标签
-        required: false
-      runtime_bundle_asset:
-        description: 已上传的 Runtime ZIP 资产 ID，可用于草稿发行验收
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -33,34 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: 读取候选 Runtime 归档
-    if: inputs.runtime_bundle_asset
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: 下载指定资产
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAS_ASSET_ID: ${{ inputs.runtime_bundle_asset }}
-          MAS_BUNDLE_TAG: ${{ inputs.runtime_bundle_release }}
-        run: |
-          [[ -z "$MAS_BUNDLE_TAG" && "$MAS_ASSET_ID" =~ ^[0-9]+$ ]]
-          curl --fail --silent --show-error --retry 2 --location \
-            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' \
-            --output "$RUNNER_TEMP/runtime-npm-candidate.zip" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/assets/$MAS_ASSET_ID"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: candidate-runtime-input
-          path: ${{ runner.temp }}/runtime-npm-candidate.zip
-          compression-level: 0
-          if-no-files-found: error
   package:
-    needs: prepare
-    if: ${{ !cancelled() && (needs.prepare.result == 'success' || needs.prepare.result == 'skipped') }}
     name: 打包 ${{ matrix.platform }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -107,35 +73,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - if: ${{ !inputs.runtime_bundle_release && !inputs.runtime_bundle_asset }}
-        run: npm ci --registry=https://registry.npmjs.org
-      - if: inputs.runtime_bundle_asset
-        uses: actions/download-artifact@v4
-        with:
-          name: candidate-runtime-input
-          path: ${{ runner.temp }}/mas-runtime-npm
-      - if: inputs.runtime_bundle_release
-        name: 下载公开 Runtime 归档
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAS_RUNTIME_BUNDLE_RELEASE: ${{ inputs.runtime_bundle_release }}
-        run: |
-          if ($env:MAS_RUNTIME_BUNDLE_RELEASE -notmatch '^v\d+\.\d+\.\d+$') { throw '请输入有效的发行标签' }
-          $masBundle = Join-Path $env:RUNNER_TEMP mas-runtime-npm
-          New-Item -ItemType Directory -Path $masBundle | Out-Null
-          gh release download $env:MAS_RUNTIME_BUNDLE_RELEASE --repo $env:GITHUB_REPOSITORY --pattern 'runtime-npm-*.zip' --dir $masBundle
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - if: inputs.runtime_bundle_release || inputs.runtime_bundle_asset
-        name: 校验归档并安装 Runtime
-        shell: pwsh
-        run: |
-          $masBundle = Join-Path $env:RUNNER_TEMP mas-runtime-npm
-          $masArchives = @(Get-ChildItem -LiteralPath $masBundle -Filter 'runtime-npm-*.zip' -File)
-          if ($masArchives.Count -ne 1) { throw '发行版须包含一个 Runtime 归档' }
-          Expand-Archive -LiteralPath $masArchives[0].FullName -DestinationPath $masBundle
-          npm run install:local -- $masBundle
-          exit $LASTEXITCODE
+      - run: npm ci --registry=https://registry.npmjs.org
       - name: 生成安装包
         shell: bash
         env:
