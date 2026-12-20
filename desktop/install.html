@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>安装 AUTO-MASC</title>
+  <link rel="stylesheet" href="install.css">
+  <script src="install.js" defer></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="app-icon.png" width="52" height="52" alt=""><div>AUTO-MASC<small id="desktop"></small></div></div>
+    <ol aria-label="安装步骤">
+      <li aria-current="step"><span>1</span>运行环境</li>
+      <li><span>2</span>选择插件</li>
+      <li><span>3</span>安装与启动</li>
+    </ol>
+    <div class="system"><span id="node"></span><span>npm 已就绪</span></div>
+  </aside>
+  <main>
+    <section id="runtime">
+      <h1>安装运行环境</h1>
+      <p>选择 Runtime 版本，下一步可以按需安装专项适配。</p>
+      <div id="repair" class="notice" hidden>
+        <span id="reason"></span>
+        <button id="restore" hidden>恢复上一版本</button>
+      </div>
+      <label for="registry">npm 软件源</label>
+      <div class="source">
+        <input id="registry" type="url" spellcheck="false" autocomplete="off" aria-describedby="hint">
+        <button id="refresh">刷新版本</button>
+      </div>
+      <small id="hint">软件源提供将要运行的程序，请只使用可信地址。</small>
+      <label for="version">Runtime 版本</label>
+      <select id="version" disabled><option>请先刷新版本</option></select>
+      <label for="directory">数据目录</label>
+      <output id="directory"></output>
+      <small>环境和插件安装在此目录下，桌面端升级后会继续使用。</small>
+    </section>
+    <section id="plugins" hidden>
+      <h1>选择插件</h1>
+      <p>只列出与所选 Runtime 兼容的版本。安装后仍可在插件市场调整。</p>
+      <div id="legacy" class="notice" hidden>已检测到原有插件，请核对下方标记。未勾选或没有可用版本的插件不会安装。</div>
+      <div class="plugin-tools"><b id="count"></b><button id="all">全选</button><button id="none">清空</button></div>
+      <div id="choices"></div>
+    </section>
+    <section id="working" hidden>
+      <h1>正在安装</h1>
+      <p>安装完成后将自动打开 AUTO-MASC。</p>
+      <progress aria-label="安装进度"></progress>
+    </section>
+    <div class="status" role="status" hidden><span id="status"></span></div>
+    <footer>
+      <label id="confirm" hidden><input id="confirmed" type="checkbox">已备份数据库和配置，同意使用新环境</label>
+      <div class="buttons">
+        <button id="back" hidden>上一步</button>
+        <button id="next" class="primary" disabled>下载并继续</button>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

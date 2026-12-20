@@ -2,7 +2,7 @@
 
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
-const { writeFile } = require('node:fs/promises')
+const { lstat, rename, writeFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
 const { dirname, join, posix, resolve, win32 } = require('node:path')
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, session, Tray } = require('electron')
@@ -11,7 +11,9 @@ const { installedDataDirectory } = require('./data-directory.cjs')
 const { configureDesktopProfile } = require('./profile.cjs')
 const { performTrayAction } = require('./tray-actions.cjs')
 
-const projectRoot = join(__dirname, '..')
+const { describe, readState, releaseRoot } = require('./environment.cjs')
+const { openInstaller } = require('./install-window.cjs')
+const npmCli = join(app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'node_modules'), 'npm', 'bin', 'npm-cli.js')
 const iconPath = join(__dirname, 'app-icon.png')
 const apiToken = process.env.MAS_TOKEN
 let token = apiToken
@@ -24,8 +26,7 @@ let stoppingBackend = false
 const appName = 'AUTO-MASC'
 const desktopProtocol = 1
 let dataDir
-const setupResultFlag = '--show-setup-result'
-let firstWindowPath = process.argv.includes(setupResultFlag) ? '/setup' : '/'
+let installer
 const loginOptions = process.platform === 'win32' ? { path: process.execPath, args: [] } : {}
 const capabilities = createDesktopCapabilities({
   platform: process.platform, packaged: app.isPackaged,
@@ -48,18 +49,44 @@ const capabilities = createDesktopCapabilities({
   writeLogin: openAtLogin => app.setLoginItemSettings({ ...loginOptions, openAtLogin }),
 })
 
-function startBackend() {
+async function selectEnvironment() {
+  const repair = process.argv.includes('--repair-environment')
+  let state
+  let error
+  try { state = await readState(dataDir) }
+  catch (cause) {
+    if (!repair) throw cause
+    const file = join(dataDir, 'environment', 'state.json')
+    if (!(await lstat(file)).isFile()) throw cause
+    const choice = await dialog.showMessageBox({
+      type: 'warning', title: appName, message: '无法读取运行环境记录',
+      detail: '可以备份损坏的 state.json 并重新安装。原程序目录、数据库和配置会保留，请先确认数据已备份。',
+      buttons: ['备份并重新安装', '取消'], defaultId: 1, cancelId: 1,
+    })
+    if (choice.response !== 0) { app.quit(); return }
+    await rename(file, file + '.' + Date.now() + '.bak')
+    error = '原运行环境记录已备份，请重新选择程序版本和插件。'
+  }
+  if (!repair && state) {
+    try { return await describe(releaseRoot(dataDir, state.current)) }
+    catch (cause) { error = cause.message }
+  }
+  installer = openInstaller({ dataDir, cli: npmCli, error, previous: !!state?.previous, registry: state?.registry })
+  return installer.result
+}
+
+function startBackend({ root, entry }) {
   return new Promise((resolve, reject) => {
-    const entry = require.resolve('@auto-mas/runtime/desktop')
-    const cwd = app.isPackaged ? process.resourcesPath : projectRoot
+    const cwd = root
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_TOKEN: token, MAS_API_TOKEN: apiToken || '',
-      MAS_HEADLESS: '0', MAS_MANAGED_DESKTOP: '1', MAS_DATA_DIR: dataDir }
+      MAS_HEADLESS: '0', MAS_MANAGED_DESKTOP: '1', MAS_DATA_DIR: dataDir,
+      MAS_ENVIRONMENT_ROOT: root, MAS_NPM_CLI: npmCli }
     delete env.MAS_WEB_DIR
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', entry], {
       cwd, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     })
     backend = child
-    const timeout = setTimeout(() => reject(new Error('The web server took too long to start.')), 20000)
+    const timeout = setTimeout(() => reject(new Error('运行环境未能在规定时间内启动。')), 150000)
     child.on('message', message => {
       if (message?.type === 'mas-desktop-request' && message.action === 'native' && Number.isSafeInteger(message.id)
           && message.id > 0 && child === backend && child.connected && capabilities.acceptsOwner(message.owner)) {
@@ -140,7 +167,9 @@ function notifyWindows(content) {
 async function desktopOrigin() {
   if (!process.env.MAS_DESKTOP_URL) {
     token = apiToken || randomBytes(32).toString('base64url')
-    return startBackend()
+    const environment = await selectEnvironment()
+    if (!environment || quitting) throw new Error('安装已取消。')
+    return startBackend(environment)
   }
   const address = URL.parse(process.env.MAS_DESKTOP_URL)
   if (!address || address.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)
@@ -170,7 +199,14 @@ function sameOrigin(value, websocket = false) {
 }
 
 function showWindow() {
-  if (!origin || quitting) return
+  if (quitting) return
+  if (!origin) {
+    if (installer && !installer.window.isDestroyed()) {
+      installer.window.restore()
+      installer.window.focus()
+    }
+    return
+  }
   if (window && !window.isDestroyed()) {
     if (window.isMinimized()) window.restore()
     window.show()
@@ -215,9 +251,9 @@ function showWindow() {
     mainWindow.hide()
   })
   mainWindow.on('closed', () => { if (window === mainWindow) window = undefined })
-  const initialPage = new URL(firstWindowPath, origin).href
-  firstWindowPath = '/'
-  mainWindow.loadURL(initialPage).then(() => {
+  mainWindow.loadURL(new URL('/', origin).href).then(() => {
+    installer?.window.destroy()
+    installer = undefined
     if (!quitting && !mainWindow.isDestroyed()) mainWindow.show()
   }).catch(() => {
     if (quitting || mainWindow.isDestroyed()) return
@@ -303,21 +339,6 @@ function registerNativeActions() {
     owner.hide()
     return true
   })
-  nativeAction('restart', async owner => {
-    if (!backend?.connected || !origin || !token || quitting) return false
-    try {
-      const [sessionCookie] = await owner.webContents.session.cookies.get({ url: origin, name: 'mas_session' })
-      const response = await fetch(new URL('/api/ui/v1/actions', origin), {
-        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-MAS-Desktop': '1', 'content-type': 'application/json',
-          ...(sessionCookie && { Cookie: `${sessionCookie.name}=${sessionCookie.value}` }) },
-        body: JSON.stringify({ id: 'setup.restart' }), redirect: 'error', signal: AbortSignal.timeout(4000),
-      })
-      if (!response.ok || (await response.json()).data !== true || quitting) return false
-      app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== setupResultFlag), setupResultFlag] })
-      setImmediate(() => app.quit())
-      return true
-    } catch { return false }
-  })
 }
 
 app.setName(appName)
@@ -358,7 +379,13 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
     showWindow()
   }).catch(error => {
     if (quitting) return
-    dialog.showErrorBox(appName, error.message)
+    if (!process.env.MAS_DESKTOP_URL) {
+      const choice = dialog.showMessageBoxSync({
+        type: 'error', title: appName, message: '无法启动运行环境', detail: error.message,
+        buttons: ['重启并修复', '退出'], defaultId: 0, cancelId: 1,
+      })
+      if (choice === 0) app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== '--repair-environment'), '--repair-environment'] })
+    } else dialog.showErrorBox(appName, error.message)
     app.quit()
   })
 }

@@ -2,29 +2,34 @@
 
 <img src="desktop/app-icon.png" width="128" alt="AUTO-MASC" />
 
-AUTO-MASC 桌面宿主负责窗口、文件对话框、托盘、系统通知和登录启动。它随包提供锁定版本的 AUTO-MAS Runtime 和桌面插件，WebUI 与业务插件由 Runtime 加载。
+Desktop 提供 Electron、Node.js 与固定版本的 npm CLI，负责首次安装、启动、窗口、文件对话框、托盘、通知和登录启动。Runtime、桌面强化和专项适配由用户运行目录中的 npm 项目管理，随 Desktop 升级时保留原有版本。
 
 启用「桌面强化」并由 Desktop 启动 Runtime 时，托盘可打开当前数据文件夹、在该目录打开随包 Node.js 终端，以及通过插件市场批量升级已安装的 npm 插件。
 
-**从 1.x 升级前请先备份。** Desktop 2.0.0 引入不兼容的插件接口和数据模型。请先阅读 [2.0.0 升级说明](docs/releases/2.0.0.md)，再选择数据目录。
+## 安装与恢复
+
+1. 首次启动需要联网。确认数据目录和可信的 npm 软件源，选择 Runtime，点击“下载并继续”。仅显示与当前 Node.js 和启动协议 2 兼容的版本。默认推荐软件源 latest 标签对应的稳定版本，若该版本不可用则推荐最新兼容稳定版。
+2. 桌面强化默认勾选。按需选择专项适配及其版本。点击“安装并启动”后，由 Runtime 使用严格 peer 校验安装插件。安装成功后才会写入当前运行目录。
+3. 后续启动直接使用当前环境。更新 Runtime 与插件请在插件市场操作。桌面宿主的安装包仅更新运行环境和桌面原生功能。
+
+从旧版迁移前，请退出程序并备份数据目录及外部数据库。首次引导会建议重新安装识别到的旧插件。外部数据库只能自动识别驱动，请手动核对其他插件。没有兼容版本的选装插件会保留原配置，稍后可以从市场安装。
+
+在桌面端退出后，使用 `--repair-environment` 启动可重新安装，存在上一版本时也能切换到该版本。恢复只切换程序，数据库和配置不会回滚。如新版本已经迁移数据，先确认兼容性或恢复备份。
+
+安装状态保存在数据目录中的 `environment/state.json`。每次安装使用独立的 `environment/releases/<id>` 目录，包含 `package.json`、`package-lock.json` 和 `node_modules`。程序通过 `MAS_ENVIRONMENT_ROOT` 和 `MAS_NPM_CLI` 告知 Runtime 当前目录和 npm 入口。
 
 ## 启动与打包
 
-使用 Node.js 24 或更新版本。在 Runtime 和桌面插件发布到 npm 后运行以下命令。
+使用 Node.js 24 或更新版本。运行以下命令即可启动桌面宿主。
 
 ```sh
 npm ci
 npm start
 ```
 
-也可使用发行页提供的 `runtime-npm-*.zip` 或 Runtime 项目构建出的本地 npm 归档。将归档及其 `index.json` 放在同一个目录，再执行以下命令。脚本按锁文件校验 Runtime 和桌面插件归档，并用同一份锁文件安装依赖。Runtime 内置的插件和 SDK 随 Runtime 归档一起校验。
+开发时可设置独立的 `MAS_DATA_DIR`，通过引导连接本机回环 HTTP 软件源安装候选版本。远程软件源须使用 HTTPS。
 
-```sh
-npm run install:local -- "<npm 归档目录>"
-npm start
-```
-
-Windows 上运行 `npm run package:dir` 生成 `release/win-unpacked`，或运行 `npm run package:desktop` 生成 NSIS 安装包和便携版。两个产物都包含 Runtime 和桌面插件。
+Windows 上运行 `npm run package:dir` 生成 `release/win-unpacked`，或运行 `npm run package:desktop` 生成 NSIS 安装包和便携版。这两种产物都需要在首次安装 Runtime 时联网。
 
 Windows 安装向导可分别选择程序目录和数据目录。数据目录默认使用当前用户的 `%USERPROFILE%\.cordis-mas`。选择已有目录时，Runtime 会读取并更新该目录中的数据。要从空配置开始，请选择新目录。静默升级沿用上次安装的选择，卸载保留数据。
 
@@ -42,8 +47,8 @@ GitHub Actions 的「桌面发行」使用同一份 npm 锁文件，在各平台
 
 推送与 `package.json` 版本一致的新标签（例如 `v2.0.0`）后，四个打包任务都成功才会创建同一个 GitHub Release。工作流优先使用标签中的 `docs/releases/<版本号>.md` 作为发行说明，缺少该文件时由 GitHub 自动生成。标签触发的正式发行从 npm 官方源安装锁定依赖。
 
-手动运行时，默认只保留 Actions 产物。需要用最新版工作流重新构建已存在的标签时，从 `main` 启动工作流、填写 `release_tag` 并勾选 `publish`。工作流会检出指定标签的源码，并使用同一个标签发布。手动构建也可通过发行标签指定已公开的 Runtime 归档。
+手动运行时，默认只保留 Actions 产物。需要用最新版工作流重新构建已存在的标签时，从 `main` 启动工作流、填写 `release_tag` 并勾选 `publish`。工作流会检出指定标签的源码，并使用同一个标签发布。
 
-macOS 默认生成临时签名（ad-hoc）的 DMG，下载后可能被 Gatekeeper 拦截。要生成正式签名和公证版本，在 Actions secrets 配置 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。Linux AppImage 下载后需要赋予执行权限。各平台都随包提供 Desktop 和 Runtime，业务插件的系统要求取决于对应插件。
+macOS 默认生成临时签名（ad-hoc）的 DMG，下载后可能被 Gatekeeper 拦截。要生成正式签名和公证版本，在 Actions secrets 配置 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。Linux AppImage 下载后需要赋予执行权限。业务插件的系统要求取决于对应插件。
 
 如需连接已经运行的 WebUI，可设置 `MAS_DESKTOP_URL` 为该服务的回环 HTTP 地址，例如 `http://127.0.0.1:5141`。若对应服务要求令牌，还需设置 `MAS_TOKEN`。附着模式退出时，已存在的 Web 服务继续运行。
