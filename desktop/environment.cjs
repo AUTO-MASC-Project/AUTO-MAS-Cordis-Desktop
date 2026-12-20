@@ -113,26 +113,38 @@ async function runtimeVersions(registry, signal) {
 
 function runNode(root, cli, args, { signal, progress, request }) {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_NPM_CLI: cli }
     for (const key of Object.keys(env)) {
       if (/^npm_config_/iu.test(key) || ['MAS_TOKEN', 'MAS_API_TOKEN', 'NODE_PATH', 'NODE_OPTIONS'].includes(key)) delete env[key]
     }
     const child = spawn(process.execPath, args, {
-      cwd: root, env, windowsHide: true, signal, stdio: ['ignore', 'ignore', 'pipe', ...(request ? ['ipc'] : [])],
+      cwd: root, env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', ...(request ? ['ipc'] : [])],
     })
+    // Let the installation worker abort its own npm child before removing the staged project.
+    function cancel() {
+      if (request?.action === 'install' && child.connected) child.send({ action: 'cancel' }, () => {})
+      else child.kill()
+    }
+    signal.addEventListener('abort', cancel, { once: true })
     let diagnostics = ''
     let answer
+    let failure
     child.stderr.setEncoding('utf8').on('data', line => { diagnostics = (diagnostics + line).slice(-3000) })
-    child.once('error', reject)
+    child.on('error', error => { failure = error })
     if (request) {
       child.on('message', msg => {
         if (typeof msg?.progress === 'string') progress(msg.progress)
         if (msg?.done) answer = msg.value
       })
-      child.send(request, error => { if (error) reject(error) })
+      child.send(request, error => {
+        if (error) { failure = error; child.kill() }
+      })
     }
     child.once('close', code => {
-      if (code === 0 && (!request || answer !== undefined)) resolve(answer)
+      signal.removeEventListener('abort', cancel)
+      if (signal.aborted || failure) reject(signal.reason || failure)
+      else if (code === 0 && (!request || answer !== undefined)) resolve(answer)
       else reject(new Error(diagnostics.trim() || '安装进程意外结束，请检查网络和磁盘空间。'))
     })
   })
