@@ -69,7 +69,10 @@ async function selectEnvironment() {
   }
   if (!repair && state) {
     try { return await describe(releaseRoot(dataDir, state.current)) }
-    catch (cause) { error = cause.message }
+    catch (cause) {
+      error = ['ENOENT', 'MODULE_NOT_FOUND'].includes(cause.code)
+        ? '当前 Runtime 文件不完整，请重新安装运行环境。' : cause.message
+    }
   }
   installer = openInstaller({ dataDir, cli: npmCli, error, previous: !!state?.previous, registry: state?.registry })
   return installer.result
@@ -80,7 +83,7 @@ function startBackend({ root, entry }) {
     const cwd = root
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_TOKEN: token, MAS_API_TOKEN: apiToken || '',
       MAS_HEADLESS: '0', MAS_MANAGED_DESKTOP: '1', MAS_DATA_DIR: dataDir,
-      MAS_ENVIRONMENT_ROOT: root, MAS_NPM_CLI: npmCli }
+      MAS_ENVIRONMENT_ROOT: root, MAS_NPM_CLI: npmCli, MAS_DESKTOP_VERSION: app.getVersion() }
     delete env.MAS_WEB_DIR
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', entry], {
       cwd, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -110,7 +113,9 @@ function startBackend({ root, entry }) {
       }
       if (message?.type === 'mas-start-error' && typeof message.message === 'string') {
         clearTimeout(timeout)
-        reject(new Error(message.message))
+        const error = new Error(message.message)
+        if (origin && child === backend) startupFailed(error)
+        else reject(error)
         return
       }
       if (message?.type !== 'mas-listening') return
@@ -133,11 +138,8 @@ function startBackend({ root, entry }) {
     child.once('error', error => { clearTimeout(timeout); reject(error) })
     child.once('exit', code => {
       clearTimeout(timeout)
-      const error = new Error(`The web server exited${code === null ? '.' : ` with code ${code}.`}`)
-      if (origin && !quitting) {
-        dialog.showErrorBox(appName, error.message)
-        app.quit()
-      }
+      const error = new Error(code === null ? '运行环境意外退出。' : '运行环境已退出，退出码 ' + code + '。')
+      if (origin && !quitting) startupFailed(error)
       reject(error)
     })
   })
@@ -257,8 +259,7 @@ function showWindow() {
     if (!quitting && !mainWindow.isDestroyed()) mainWindow.show()
   }).catch(() => {
     if (quitting || mainWindow.isDestroyed()) return
-    dialog.showErrorBox(appName, 'The desktop window could not load the web interface.')
-    app.quit()
+    startupFailed(new Error('无法加载桌面控制台。'))
   })
 }
 
@@ -341,6 +342,18 @@ function registerNativeActions() {
   })
 }
 
+function startupFailed(error) {
+  if (quitting) return
+  if (!process.env.MAS_DESKTOP_URL) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'error', title: appName, message: '无法启动运行环境', detail: error.message,
+      buttons: ['重启并修复', '退出'], defaultId: 0, cancelId: 1,
+    })
+    if (choice === 0) app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== '--repair-environment'), '--repair-environment'] })
+  } else dialog.showErrorBox(appName, error.message)
+  app.quit()
+}
+
 app.setName(appName)
 if (process.platform === 'win32') app.setAppUserModelId('org.cordismas.desktop')
 
@@ -377,15 +390,5 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
     origin = await desktopOrigin()
     if (!backend) capabilities.enableAttachedTray()
     showWindow()
-  }).catch(error => {
-    if (quitting) return
-    if (!process.env.MAS_DESKTOP_URL) {
-      const choice = dialog.showMessageBoxSync({
-        type: 'error', title: appName, message: '无法启动运行环境', detail: error.message,
-        buttons: ['重启并修复', '退出'], defaultId: 0, cancelId: 1,
-      })
-      if (choice === 0) app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== '--repair-environment'), '--repair-environment'] })
-    } else dialog.showErrorBox(appName, error.message)
-    app.quit()
-  })
+  }).catch(startupFailed)
 }

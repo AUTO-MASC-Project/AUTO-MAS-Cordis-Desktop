@@ -149,8 +149,8 @@ function createInstaller(dataDir, cli, signal, progress) {
       let oldPackages = {}
       if (staged.state) {
         const previous = releaseRoot(dataDir, staged.state.current)
-        try { oldPackages = (await json(join(previous, 'package.json'))).dependencies }
-        catch (error) { if (error.code !== 'ENOENT') throw error }
+        try { oldPackages = (await json(join(previous, 'package.json'))).dependencies || {} }
+        catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error }
       }
       staged.oldPackages = oldPackages
       let backend
@@ -160,7 +160,7 @@ function createInstaller(dataDir, cli, signal, progress) {
       if (staged.state?.pinned?.includes(runtime) && oldPackages[runtime] !== version) {
         throw new Error('Runtime 已锁定，请恢复原版本或先在插件市场解除锁定。')
       }
-      staged.legacy = staged.state
+      staged.legacy = oldPackages[runtime]
         ? Object.keys(oldPackages).filter(name => name !== runtime)
         : await runNode(root, cli, [worker], { signal, progress, request: { action: 'legacy', dataDir } })
       if (staged.driver && !staged.legacy.includes(staged.driver)) staged.legacy.push(staged.driver)
