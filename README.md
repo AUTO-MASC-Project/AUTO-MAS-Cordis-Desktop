@@ -2,7 +2,7 @@
 
 <img src="desktop/app-icon.png" width="128" alt="AUTO-MASC" />
 
-Desktop 提供 Electron、Node.js 与固定版本的 npm CLI，负责首次安装、启动、窗口、文件对话框、托盘、通知和登录启动。Runtime、桌面强化和专项适配由用户运行目录中的 npm 项目管理，随 Desktop 升级时保留原有版本。
+从 [Desktop 2.1.0](docs/releases/2.1.0.md) 起，安装包提供 Electron、Node.js 与固定版本的 npm CLI，负责首次安装、启动、窗口、文件对话框、托盘、通知和登录启动。首次从旧版迁移时需联网安装 Runtime 和插件。此后它们由用户运行目录中的 npm 项目管理，升级 Desktop 时保留原有版本。
 
 启用「桌面强化」并由 Desktop 启动 Runtime 时，可从托盘打开当前数据文件夹和随包 Node.js 终端。「预检运行环境更新」会通过插件市场批量检查 Runtime 和插件，列出版本变化与冲突。托盘仅执行只读预检，应用更新仍需在「插件市场 → 环境与依赖」中预检并确认。
 
@@ -45,7 +45,7 @@ GitHub Actions 的「桌面发行」使用同一份 npm 锁文件，在各平台
 | Linux | x64 | AppImage |
 | macOS | Intel x64、Apple Silicon arm64 | 各一个 DMG |
 
-推送与 `package.json` 版本一致的新标签（例如 `v3.0.0`）后，四个打包任务都成功才会创建同一个 GitHub Release。工作流优先使用标签中的 `docs/releases/<版本号>.md` 作为发行说明，缺少该文件时由 GitHub 自动生成。标签触发的正式发行从 npm 官方源安装桌面端锁定依赖，构建时无需获取 Runtime 或业务插件。
+推送与 `package.json` 版本一致的新标签（例如 `v2.1.0`）后，四个打包任务都成功才会创建同一个 GitHub Release。工作流优先使用标签中的 `docs/releases/<版本号>.md` 作为发行说明，缺少该文件时由 GitHub 自动生成。标签触发的正式发行从 npm 官方源安装桌面端锁定依赖，构建时无需获取 Runtime 或业务插件。
 
 手动运行时，默认只保留 Actions 产物。需要用最新版工作流重新构建已存在的标签时，从 `main` 启动工作流、填写 `release_tag` 并勾选 `publish`。工作流会检出指定标签的源码，并使用同一个标签发布。
 
