@@ -80,7 +80,7 @@ function pluginRow(item) {
   const label = document.createElement('label')
   const check = document.createElement('input')
   check.type = 'checkbox'
-  check.checked = !!item.choices.length && (item.desktop || item.legacy)
+  check.checked = !!item.choices.length && (item.selected || item.required)
   check.disabled = !item.choices.length || item.required
   const title = document.createElement('span')
   title.textContent = item.title
@@ -96,7 +96,7 @@ function pluginRow(item) {
     select.setAttribute('aria-label', item.title + ' 版本')
     select.replaceChildren(...item.choices.map(v => new Option(v, v)))
     select.value = item.recommended || item.choices[0]
-    select.disabled = !check.checked
+    select.disabled = !check.checked || item.pinned
     check.onchange = () => { select.disabled = !check.checked; controls() }
     group.append(select)
   } else {

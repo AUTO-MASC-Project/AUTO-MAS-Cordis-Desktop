@@ -8,7 +8,6 @@ const { join } = require('node:path')
 const semver = require('semver')
 
 const runtime = '@auto-mas/runtime'
-const desktop = '@auto-mas/auto-mas-plugin-desktop'
 const launcher = 2
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]+$/u.test(id)
 const releaseRoot = (dataDir, id) => join(dataDir, 'environment', 'releases', id)
@@ -66,7 +65,8 @@ function registryUrl(value) {
   return url.href
 }
 
-async function versions(registry, name, accept, signal) {
+async function runtimeVersions(registry, signal) {
+  const name = runtime
   const response = await fetch(new URL(name.replace('/', '%2f'), registry), {
     signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]), headers: { accept: 'application/json' },
   })
@@ -74,7 +74,7 @@ async function versions(registry, name, accept, signal) {
   const data = await response.json()
   if (data?.name !== name || !data.versions) throw new Error(name + ' 的 npm 版本清单无效。')
   const choices = Object.entries(data.versions)
-    .filter(([v, pkg]) => semver.valid(v) === v && pkg?.version === v && pkg.name === name && !pkg.deprecated && accept(pkg))
+    .filter(([v, pkg]) => semver.valid(v) === v && pkg?.version === v && pkg.name === name && !pkg.deprecated && compatible(pkg))
     .map(([v]) => v).sort(semver.rcompare)
   const stable = choices.filter(v => !semver.prerelease(v))
   const recommended = stable.includes(data['dist-tags']?.latest) ? data['dist-tags'].latest : stable[0]
@@ -116,7 +116,7 @@ function createInstaller(dataDir, cli, signal, progress) {
   const worker = join(__dirname, 'environment-worker.cjs')
   async function list(value) {
     const registry = registryUrl(value)
-    const result = await versions(registry, runtime, compatible, signal)
+    const result = await runtimeVersions(registry, signal)
     if (!result.choices.length) throw new Error('该软件源尚无兼容的 Runtime，请检查软件源或稍后重试。')
     catalog = { registry, ...result }
     return result
@@ -133,80 +133,35 @@ function createInstaller(dataDir, cli, signal, progress) {
       staged = { id, root, registry, version }
     }
     const { root } = staged
-    if (!staged.legacy) {
+    if (!staged.bootstrapped) {
       progress('正在下载 Runtime ' + version + ' 和核心组件')
-      const manifest = { name: 'masc-environment', private: true, dependencies: { [runtime]: version } }
+      const manifest = { name: 'masc-environment', private: true }
       await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
-      await runNode(root, cli, [cli, 'install', '--registry=' + registry, '--ignore-scripts', '--strict-peer-deps',
-        '--legacy-peer-deps=false', '--no-audit', '--no-fund', '--engine-strict', '--fetch-retries=2',
+      await runNode(root, cli, [cli, 'install', runtime + '@' + version, '--save-exact', '--prefix', root, '--workspaces=false',
+        '--registry=' + registry, '--ignore-scripts', '--strict-peer-deps', '--legacy-peer-deps=false', '--include=optional',
+        '--package-lock=true', '--force=false', '--no-audit', '--no-fund', '--engine-strict', '--fetch-retries=2',
         '--userconfig=' + join(root, '.user-npmrc'), '--globalconfig=' + join(root, '.global-npmrc')], { signal, progress })
       if ((await describe(root)).version !== version) throw new Error('已安装的 Runtime 版本与所选版本不一致。')
-      progress('正在读取已有插件')
-      const pkg = await json(join(root, 'node_modules', runtime, 'package.json'))
-      staged.adapters = pkg.autoMasRuntime.adapters || []
-      staged.sdk = pkg.dependencies?.['@auto-mas/plugin-sdk']
-      staged.state = await readState(dataDir)
-      let oldPackages = {}
-      if (staged.state) {
-        const previous = releaseRoot(dataDir, staged.state.current)
-        try { oldPackages = (await json(join(previous, 'package.json'))).dependencies || {} }
-        catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error }
-      }
-      staged.oldPackages = oldPackages
-      let backend
-      try { backend = (await json(join(dataDir, 'storage-state.json'))).active?.profile?.backend }
-      catch (error) { if (error.code !== 'ENOENT') throw error }
-      staged.driver = backend && backend !== 'sqlite' ? '@auto-mas/auto-mas-plugin-storage-' + backend : undefined
-      if (staged.state?.pinned?.includes(runtime) && oldPackages[runtime] !== version) {
-        throw new Error('Runtime 已锁定，请恢复原版本或先在插件市场解除锁定。')
-      }
-      staged.legacy = oldPackages[runtime]
-        ? Object.keys(oldPackages).filter(name => name !== runtime)
-        : await runNode(root, cli, [worker], { signal, progress, request: { action: 'legacy', dataDir } })
-      if (staged.driver && !staged.legacy.includes(staged.driver)) staged.legacy.push(staged.driver)
-      staged.existing = !!(staged.state || backend || staged.legacy.length || await lstat(join(dataDir, 'mas.db')).catch(() => false))
+      staged.bootstrapped = true
     }
 
-    progress('正在核对专项适配与插件版本')
-    const names = new Map([[desktop, '桌面强化']])
-    for (const { name, title } of staged.adapters) {
-      if (/^@auto-mas\/auto-mas-plugin-adapter-[a-z0-9-]+$/u.test(name)) names.set(name, title)
-    }
-    for (const name of staged.legacy) {
-      if (!names.has(name) && /^(?:@[a-z0-9][a-z0-9_.-]*\/)?[a-z0-9][a-z0-9_.-]*$/u.test(name)) names.set(name, name)
-    }
-    const plugins = await Promise.all(Array.from(names, async ([name, title]) => {
-      const pinned = staged.state?.pinned?.includes(name)
-      const item = { name, title, desktop: name === desktop, legacy: staged.legacy.includes(name), pinned,
-        required: name === staged.driver || pinned }
-      try {
-        const result = await versions(registry, name, pkg => {
-          const peer = pkg.peerDependencies?.[runtime]
-          const sdk = pkg.peerDependencies?.['@auto-mas/plugin-sdk']
-          return (!pinned || pkg.version === staged.oldPackages[name]) &&
-            (!sdk || semver.satisfies(staged.sdk, sdk)) && (!pkg.autoMas || pkg.autoMas.abi === 1) &&
-            (peer ? semver.satisfies(version, peer) : !name.startsWith('@auto-mas/')) &&
-            (!pkg.engines?.node || semver.satisfies(process.versions.node, pkg.engines.node))
-        }, signal)
-        if (result.choices.includes(staged.oldPackages[name])) result.recommended = staged.oldPackages[name]
-        return { ...item, ...result }
-      } catch (error) {
-        signal.throwIfAborted()
-        return { ...item, choices: [], error: error.message }
-      }
-    }))
-    staged.plugins = plugins
-    return { plugins, external: !!staged.driver, existing: staged.existing }
+    progress('正在核对原有插件与可用版本')
+    staged.options = undefined
+    staged.state = await readState(dataDir)
+    staged.options = await runNode(root, cli, [worker], {
+      signal, progress, request: { action: 'options', registry, dataDir },
+    })
+    return staged.options
   }
 
   async function install({ packages, confirmed }) {
-    if (!staged?.plugins) throw new Error('请先选择 Runtime。')
-    if (staged.existing && !confirmed) throw new Error('请确认已备份原有数据，并核对原有插件。')
+    if (!staged?.options) throw new Error('请先选择 Runtime。')
+    if (staged.options.existing && !confirmed) throw new Error('请确认已备份原有数据，并核对原有插件。')
     const { registry, root, id } = staged
     for (const [name, version] of Object.entries(packages)) {
-      if (!staged.plugins.some(item => item.name === name && item.choices.includes(version))) throw new Error('未找到兼容版本：' + name)
+      if (!staged.options.plugins.some(item => item.name === name && item.choices.includes(version))) throw new Error('未找到兼容版本：' + name)
     }
-    for (const item of staged.plugins) {
+    for (const item of staged.options.plugins) {
       if (item.required && !Object.hasOwn(packages, item.name)) throw new Error('当前环境需要兼容的 ' + item.name + '，请选择其他 Runtime 版本。')
     }
     progress('正在安装并校验所选插件')

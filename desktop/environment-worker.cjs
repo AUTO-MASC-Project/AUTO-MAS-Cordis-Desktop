@@ -10,8 +10,9 @@ process.once('message', async request => {
     const root = process.cwd()
     const source = createRequire(join(root, 'package.json')).resolve('@auto-mas/runtime/environment')
     const runtime = await import(pathToFileURL(source).href)
-    if (request.action === 'legacy') {
-      process.send({ done: true, value: await runtime.legacyPackages(request.dataDir) })
+    if (request.action === 'options') {
+      const value = await runtime.installationOptions(root, { registry: request.registry, dataDir: request.dataDir })
+      process.send({ done: true, value })
     } else if (request.action === 'install') {
       await runtime.installEnvironment(root, {
         dataDir: request.dataDir, registry: request.registry, packages: request.packages,
