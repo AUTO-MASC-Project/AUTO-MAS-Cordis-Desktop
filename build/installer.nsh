@@ -1,5 +1,26 @@
 !include "nsDialogs.nsh"
 
+; Keep electron-builder's normal uninstaller generation and signing. Only
+; the installer needs the local overrides for the upgrade and copy steps.
+!ifndef BUILD_UNINSTALLER
+  !include "${BUILD_RESOURCES_DIR}\upgrade.nsh"
+  !macro masArchiveArg arch
+    !ifdef APP_${arch}
+      !define /redef masArchives '${masArchives} ${arch} "${APP_${arch}}"'
+    !endif
+  !macroend
+  !macro customHeader
+    !define masArchives ""
+    !insertmacro masArchiveArg 64
+    !insertmacro masArchiveArg 32
+    !insertmacro masArchiveArg ARM64
+    !system 'node "${PROJECT_DIR}\scripts\prepare-nsis.cjs"${masArchives}' = 0
+    !addincludedir "${PROJECT_DIR}\node_modules\app-builder-lib\templates\nsis"
+    !cd "${PROJECT_DIR}\release\nsis"
+    !include "payload.nsh"
+  !macroend
+!endif
+
 !macro customPageAfterChangeDir
   Var masDataDirectory
   Var masDefaultDirectory
